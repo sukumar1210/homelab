@@ -7,6 +7,13 @@
 # directory is backed up without editing this file.
 /srv/data
 
+# The market recorder's store since 2026-12-10, when it moved from /srv/data/market/data to the archive HDD
+# (`make relocate TO=/srv/archive/market`; ~/.config/market-recorder/tick-store.json holds the path). /srv/data/market/data
+# is now a symlink and restic records a symlink as a symlink, so the data is listed here by its real path. restic
+# deduplicates by content, so the sessions already held under the old path cost nothing again. NOTE: this snapshot is on
+# the SAME disk as the data it protects: it guards against deletion and corruption, not against losing the HDD.
+/srv/archive/market
+
 # OpenAlgo's state (databases, paper audit logs, strategies, keys, .env) as the consistent copy backup.py stages.
 # Restore OpenAlgo from HERE: /srv/data/openalgo itself is excluded, because its live databases are never read directly.
 /srv/archive/stage/openalgo
