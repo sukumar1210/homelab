@@ -23,6 +23,7 @@ all of it:
 | `nextboot` | queues the current OS as the next EFI boot (`bin/setup-nextboot.sh`) | `homelab nextboot install` |
 | `backup` | a restic snapshot of `/srv/data` and the secrets to rebuild, every night at 17:30, onto the archive disk ([Backups](#backups)) | `homelab backup install` |
 | `statusline` | the Claude Code status line ([claude-code/README.md](claude-code/README.md)) | `homelab statusline install` |
+| `skills` | Claude Code skills from `skills/` with interactive checkbox selection ([skills](#skills), [skills/README.md](skills/README.md)) | `homelab skills install` |
 | `later` | runs a command or script, or sends a message to a Claude session, at a set time; a user timer per job, so it fires after logout ([later](#later)) | `homelab later install` |
 
 `homelab status` checks more than "is it active": for each unit it checks that the file the unit runs **exists and is
@@ -144,3 +145,40 @@ marks one that is due and not done, and `homelab later status` fails while any i
 **Pitfalls found building it.** `claude --allowedTools` takes a list and swallows a prompt placed after it, so the relay
 prompt goes on stdin. `claude --bg` refuses a directory that has not been trusted. The timer's environment lacks
 `~/.local/bin`, so the queuing shell's `PATH` is passed in.
+
+## skills
+
+Manages Claude Code skills stored as `skills/<name>/SKILL.md` ([skills/README.md](skills/README.md)). Adding a skill is
+just adding a directory under `skills/`; `bin/skills-ctl.sh` discovers them dynamically with no code change.
+
+```
+homelab skills                          # status of every repo skill (also part of `homelab status`)
+homelab skills install                  # interactive whiptail checklist (plain numbered prompt if no TTY/whiptail)
+homelab skills install --all            # non-interactive: install every skill in skills/
+homelab skills install <name...>        # non-interactive: add/refresh specific skills (keeps other installed skills)
+homelab skills install --copy <name...> # copy instead of symlink (for ephemeral worktree checkouts)
+homelab skills uninstall <name...>      # remove only entries owned by this checkout
+homelab skills update                   # pull, then refresh installed skills (keeps symlink/copy mode; no prompts)
+```
+
+**Target directory.** Defaults to `~/.claude/skills`; override with `CLAUDE_SKILLS_DIR` or `--target <dir>` (the flag
+wins).
+
+**Symlink vs. `--copy`.** Symlinks are the default so `homelab update` (`git pull`) updates installed skills with no
+reinstall. Installing symlinks from a git worktree warns because removing the worktree leaves dangling links; use the
+main checkout (`/srv/sources/homelab`) or pass `--copy`. Switching an installer-owned skill between symlink and `--copy`
+needs no `--force`.
+
+**Interactive vs. non-interactive.** In the interactive checklist, skills already installed from this checkout appear
+pre-checked; unchecking one and confirming removes only that skill. Named installs (`install name1 name2`) are
+additive. `homelab update` and `homelab reinstall` call a non-interactive `refresh` that refreshes already-installed
+copies/symlinks without opening `whiptail` or installing unselected skills.
+
+**Ownership and safety guards.**
+- `~/.claude/skills/synced` is unconditionally reserved and never touched, even with `--force`.
+- Existing non-symlink directories not in `.homelab-skills-manifest`, and symlinks pointing elsewhere, are never
+  overwritten silently (interactive confirmation or `--force` required for `install`) and never removed by `uninstall`.
+- Copy-mode installs record `<name>\t<repo_root>` in `<target>/.homelab-skills-manifest`; `status` compares copies
+  against the checkout and warns if stale.
+- `homelab skills status` warns when `0/N` skills are installed (never reporting OK for nothing installed) and exits 1
+  if any dangling symlink exists outside `synced/`.
