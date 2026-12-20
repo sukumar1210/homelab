@@ -14,7 +14,7 @@
 #   homelab backup restic <args>    any restic command on the archive repository: snapshots, ls, diff, restore
 #   homelab help
 #
-# Components: power-logger, mdns-bridge, nextboot, statusline, later, backup.
+# Components: power-logger, mdns-bridge, nextboot, statusline, later, backup, skills.
 #
 # Updating reinstalls because a pull alone changes nothing that is running: the services keep the code they started
 # with until restarted, and statusline and later are copies. Each install rewrites its unit and restarts it.
@@ -47,7 +47,7 @@ declare -A COMPONENT=(
     [mdns-bridge]="mdns-unicast-bridge.service|bin/service-scripts/mdns-unicast-bridge.py|bin/mdns-bridge-ctl.sh"
     [nextboot]="nextboot.service|-|bin/setup-nextboot.sh"
 )
-ORDER=(power-logger mdns-bridge nextboot statusline later backup)
+ORDER=(power-logger mdns-bridge nextboot statusline later backup skills)
 
 unit_status() {   # name
     local unit script ctl
@@ -217,9 +217,18 @@ backup_cmd() {   # action [args]
     esac
 }
 
-component() {   # name action
+component() {   # name action [args...]
     local name="$1" action
     action="$(verb "${2:-}")"
+    if [ "$name" = skills ]; then
+        shift
+        if [ $# -eq 0 ]; then
+            "$HERE/bin/skills-ctl.sh" status || PROBLEMS=$((PROBLEMS + 1))
+        else
+            "$HERE/bin/skills-ctl.sh" "$@" || PROBLEMS=$((PROBLEMS + 1))
+        fi
+        return
+    fi
     if [ "$name" = backup ]; then
         backup_cmd "$action"; return
     fi
@@ -268,6 +277,7 @@ installed() {   # name: is it on this machine (what `homelab update` reinstalls)
         statusline) [ -f "$STATUSLINE_DST" ] ;;
         later)      [ -f "$LATER_DST" ] ;;
         backup)     systemctl --user cat "$BACKUP_UNIT.timer" >/dev/null 2>&1 ;;
+        skills)     "$HERE/bin/skills-ctl.sh" has-installed >/dev/null 2>&1 ;;
         *)          systemctl cat "${COMPONENT[$1]%%|*}" >/dev/null 2>&1 ;;
     esac
 }
@@ -286,7 +296,11 @@ pull_self() {   # fast-forward this checkout to its upstream; never merge
 reinstall_all() {
     local c rc=0
     for c in "${ORDER[@]}"; do
-        if installed "$c"; then echo "== $c"; component "$c" install || rc=1
+        if installed "$c"; then
+            echo "== $c"
+            if [ "$c" = skills ]; then component skills refresh || rc=1
+            else component "$c" install || rc=1
+            fi
         else echo "== $c: not installed, skipped (homelab $c install)"; fi
     done
     return $rc
@@ -354,7 +368,12 @@ node() {   # check|setup
 usage() { sed -n '2,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 
 if [ "${2:-}" = update ] && known "$1"; then   # pull, then let the pulled script install it
-    pull_self && exec "$HERE/homelab" "$1" install
+    if [ "$1" = skills ]; then
+        shift 2
+        pull_self && exec "$HERE/homelab" skills refresh "$@"
+    else
+        pull_self && exec "$HERE/homelab" "$1" install
+    fi
     exit 1
 fi
 
@@ -369,5 +388,5 @@ case "${1:-status}" in
     update)     pull_self && exec "$HERE/homelab" reinstall; exit 1 ;;
     reinstall)  reinstall_all || exit 1 ;;
     backup)     shift; backup_cmd "$@" || exit $?; [ "$PROBLEMS" -eq 0 ] || exit 1 ;;
-    *)          component "$1" "${2:-status}"; [ "$PROBLEMS" -eq 0 ] || exit 1 ;;
+    *)          c="$1"; shift; component "$c" "$@"; [ "$PROBLEMS" -eq 0 ] || exit 1 ;;
 esac
